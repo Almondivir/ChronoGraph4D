@@ -2,12 +2,25 @@ package io.chronograph4d;
 
 import java.util.*;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+
+
 /**
  * ChronoGraph4D: a dynamic embedded graph.
  * Formal model: G4 = (V, T, E(t), Phi, A)
  * Vertices have 3D trajectories through time; edges have temporal lifetimes.
  */
 public final class ChronoGraph4D {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     public record Vec3(double x, double y, double z) {
         public double distance(Vec3 o) {
             double dx = x - o.x, dy = y - o.y, dz = z - o.z;
@@ -327,4 +340,192 @@ public final class ChronoGraph4D {
     }
 
     private record NeighborDistance(String vertexId, double distance) {}
+
+    private static class GraphDto {
+    public List<VertexDto> vertices = new ArrayList<>();
+    public List<EdgeDto> edges = new ArrayList<>();
+}
+
+private static class VertexDto {
+    public String id;
+    public List<TrajectoryPointDto> trajectory = new ArrayList<>();
+}
+
+private static class TrajectoryPointDto {
+    public double t;
+    public double x;
+    public double y;
+    public double z;
+}
+
+private static class EdgeDto {
+    public String from;
+    public String to;
+    public double tStart;
+    public double tEnd;
+    public boolean directed;
+}
+
+private GraphDto toDto() {
+    GraphDto dto = new GraphDto();
+
+    for (Vertex4D v : vertices.values()) {
+        VertexDto vd = new VertexDto();
+        vd.id = v.id();
+
+        for (Map.Entry<Double, Vec3> e : v.trajectory.entrySet()) {
+            TrajectoryPointDto tp = new TrajectoryPointDto();
+            tp.t = e.getKey();
+            tp.x = e.getValue().x();
+            tp.y = e.getValue().y();
+            tp.z = e.getValue().z();
+
+            vd.trajectory.add(tp);
+        }
+
+        dto.vertices.add(vd);
+    }
+
+    for (Edge4D edge : edges) {
+        EdgeDto ed = new EdgeDto();
+        ed.from = edge.from();
+        ed.to = edge.to();
+        ed.tStart = edge.tStart();
+        ed.tEnd = edge.tEnd();
+        ed.directed = edge.directed();
+
+        dto.edges.add(ed);
+    }
+
+    return dto;
+}
+
+    public String toJson() {
+    try {
+        return JSON.writerWithDefaultPrettyPrinter()
+                .writeValueAsString(toDto());
+    } catch (JsonProcessingException e) {
+        throw new IllegalStateException("Failed to serialize graph", e);
+    }
+}
+
+    public static ChronoGraph4D fromJson(String json) {
+    if (json == null) {
+        throw new IllegalArgumentException("json cannot be null");
+    }
+
+    try {
+        GraphDto dto = JSON.readValue(json, GraphDto.class);
+        return fromDto(dto);
+    } catch (Exception e) {
+        throw new IllegalArgumentException("Invalid JSON", e);
+    }
+}
+
+    private static ChronoGraph4D fromDto(GraphDto dto) {
+
+    ChronoGraph4D graph = new ChronoGraph4D();
+
+    for (VertexDto vd : dto.vertices) {
+
+        graph.addVertex(vd.id);
+
+        for (TrajectoryPointDto tp : vd.trajectory) {
+
+            graph.setPosition(
+                    vd.id,
+                    tp.t,
+                    tp.x,
+                    tp.y,
+                    tp.z
+            );
+        }
+    }
+
+    for (EdgeDto ed : dto.edges) {
+
+        graph.addEdge(
+                ed.from,
+                ed.to,
+                ed.tStart,
+                ed.tEnd,
+                ed.directed
+        );
+    }
+
+    return graph;
+}
+
+    public void save(Path path) throws IOException {
+    if (path == null) {
+        throw new IllegalArgumentException("path cannot be null");
+    }
+
+    Files.writeString(
+            path,
+            toJson(),
+            StandardCharsets.UTF_8
+    );
+}
+
+    public static ChronoGraph4D load(Path path) throws IOException {
+    if (path == null) {
+        throw new IllegalArgumentException("path cannot be null");
+    }
+
+    String json = Files.readString(path, StandardCharsets.UTF_8);
+    return fromJson(json);
+}
+
+    public void exportSnapshotCsv(double t, Path path) throws IOException {
+
+    if (path == null) {
+        throw new IllegalArgumentException("path cannot be null");
+    }
+
+    StringBuilder sb = new StringBuilder();
+
+    sb.append("vertex_id,x,y,z,time\n");
+
+    for (String vertexId : activeVertexIdsAt(t)) {
+
+        Vertex4D v = vertices.get(vertexId);
+
+        Vec3 p = v.positionAt(t);
+
+        sb.append(vertexId)
+          .append(",")
+          .append(p.x)
+          .append(",")
+          .append(p.y)
+          .append(",")
+          .append(p.z)
+          .append(",")
+          .append(t)
+          .append("\n");
+    }
+
+    sb.append("\n");
+
+    sb.append("edge_from,edge_to,directed\n");
+
+    for (Edge4D e : activeEdges(t)) {
+
+        sb.append(e.from)
+          .append(",")
+          .append(e.to)
+          .append(",")
+          .append(e.directed)
+          .append("\n");
+    }
+
+    Files.writeString(
+            path,
+            sb.toString(),
+            StandardCharsets.UTF_8
+    );
+}
+
+
+
 }

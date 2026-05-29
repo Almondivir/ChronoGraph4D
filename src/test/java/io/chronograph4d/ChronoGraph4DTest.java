@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -303,4 +306,91 @@ class ChronoGraph4DTest {
         assertEquals(List.of(), g.shortestWeightedPathAt("A", "Z", 5));
         assertEquals(List.of(), g.shortestWeightedPathAt("A", "C", 20));
     }
+
+    @Test
+    void testJsonRoundTrip() {
+
+    ChronoGraph4D original = squareGraph();
+
+    String json = original.toJson();
+
+    ChronoGraph4D restored =
+            ChronoGraph4D.fromJson(json);
+
+    assertEquals(
+            original.activeEdges(5).size(),
+            restored.activeEdges(5).size()
+    );
+
+    assertEquals(
+            original.betaOneAt(5),
+            restored.betaOneAt(5)
+    );
+
+    assertEquals(
+            original.totalLengthAt(5),
+            restored.totalLengthAt(5),
+            1e-9
+    );
+}
+
+    @Test
+    void testSaveLoadRoundTrip() throws Exception {
+    ChronoGraph4D original = squareGraph();
+
+    Path temp = Files.createTempFile("chronograph4d-", ".json");
+
+    original.save(temp);
+    ChronoGraph4D restored = ChronoGraph4D.load(temp);
+
+    assertEquals(original.betaOneAt(5), restored.betaOneAt(5));
+    assertEquals(original.totalLengthAt(5), restored.totalLengthAt(5), 1e-9);
+
+    Files.deleteIfExists(temp);
+}
+
+
+
+    @Test
+    void testSnapshotCsvExport() throws Exception {
+
+    ChronoGraph4D graph = squareGraph();
+
+    Path file =
+            Files.createTempFile("snapshot", ".csv");
+
+    graph.exportSnapshotCsv(5, file);
+
+    String csv =
+            Files.readString(file);
+
+    assertTrue(csv.contains("vertex_id"));
+    assertTrue(csv.contains("edge_from"));
+    assertTrue(csv.contains("A"));
+    assertTrue(csv.contains("B"));
+
+    Files.deleteIfExists(file);
+}
+
+    @Test
+    void testMalformedJsonThrows() {
+
+    assertThrows(
+            IllegalArgumentException.class,
+            () -> ChronoGraph4D.fromJson("{broken")
+    );
+}
+
+    @Test
+    void testMissingFileThrows() {
+
+    Path path =
+            Path.of("does-not-exist.json");
+
+    assertThrows(
+            IOException.class,
+            () -> ChronoGraph4D.load(path)
+    );
+}
+
 }
